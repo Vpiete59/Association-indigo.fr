@@ -86,6 +86,8 @@ export const PARTNERS = [
   { name: 'Le Baragraphe', url: 'https://www.facebook.com/lebaragraphe.fr', image: '/baragraphe.webp' },
   { name: 'Study avec Julie', url: 'https://www.facebook.com/people/Studyavecjulie/61567019326778/', image: '/studyavecjulie.webp' },
   { name: 'Kinevir', url: 'https://kinevir.com', image: '/kinevir-logo.webp' },
+  { name: 'Françoise Cadol', url: 'https://francoisecadol.fr/', image: '/francoise-cadol.webp' },
+  { name: 'Quand Pico pique', url: 'https://mhanzezn-dev.github.io/quand-pico-pique/', image: '/quand-pico-pique.webp' },
 ];
 
 export type LiteArticle = Pick<Article, 'slug' | 'title' | 'subtitle' | 'category' | 'image_url' | 'created_at' | 'meta_description' | 'pinned'>;

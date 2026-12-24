@@ -184,7 +184,7 @@ export function AtelierHeader() {
   );
 }
 
-const TILT = [-4, 3, -2, 5, -3, 2, -5];
+const TILT = [-4, 3, -2, 5, -3, 2, -5, 3, -2];
 
 export function AtelierFooter() {
   return (
