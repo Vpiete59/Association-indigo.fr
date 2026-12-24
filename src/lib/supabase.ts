@@ -25,6 +25,7 @@ export interface Article {
   meta_description?: string;
   meta_keywords?: string;
   published: boolean;
+  pinned?: boolean; // mis en avant sur l'accueil (colonne ajoutée le 24/12/2026)
   created_at: string;
   updated_at: string;
 }

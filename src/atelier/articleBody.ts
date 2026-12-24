@@ -1,13 +1,20 @@
 // Transforme le texte brut d'un article (paragraph_1 puis paragraph_2) en blocs structurés :
 // intertitres (H2), paragraphes et listes. Les articles sont saisis dans l'admin
 // sans mise en forme : un intertitre y est une ligne courte sans point final ou
-// terminée par « ... », une puce commence par « • » ou « - ».
+// terminée par « ... », une puce commence par « • » ou « - », et une vidéo est une ligne
+// seule : [vidéo : légende](/videos/fichier.mp4) (l'image d'aperçu est le même nom en .jpg).
 
 export type Block =
   | { type: 'lead'; text: string }
   | { type: 'h2'; text: string; id: string }
   | { type: 'p'; text: string }
-  | { type: 'ul'; items: string[] };
+  | { type: 'ul'; items: string[] }
+  | { type: 'video'; src: string; poster?: string; caption: string };
+
+const VIDEO = /^\[(?:vid[ée]o)\s*:?\s*([^\]]*)\]\(((?:\/|https?:\/\/)\S+\.(?:mp4|webm))\)$|^((?:https?:\/\/|\/)\S+\.(?:mp4|webm))$/i;
+
+// Image d'aperçu d'une vidéo du site : même nom, en .jpg
+export const videoPoster = (src: string) => (src.startsWith('/videos/') ? src.replace(/\.(mp4|webm)$/i, '.jpg') : undefined);
 
 const BULLET = /^\s*(?:[•\-–*·▪►✔✅👉]|\d+[.)])\s+/u;
 
@@ -27,7 +34,9 @@ function looksLikeHeading(t: string) {
   if (/^sources?\s*:/i.test(t)) return false; // « source : … » reste une mention, pas un intertitre
   if (/(\.\.\.|…)$/.test(t)) return true; // « Le cerveau TDAH et le filtre verbal... »
   if (/\?$/.test(t)) return t.length <= 90; // « Comment l'aider ? »
-  return !/[.!:;,]$/.test(t) && t.length <= 80;
+  // « Bienvenue, Françoise ! 💙 » : la ponctuation finale se lit avant les émojis
+  const bare = t.replace(/[\s\p{Extended_Pictographic}\u{FE0F}\u{200D}]+$/u, '');
+  return !/[.!:;,]$/.test(bare) && t.length <= 80;
 }
 
 function tidyHeading(t: string) {
@@ -82,7 +91,13 @@ export function parseArticle(raw: string): Block[] {
       items = [];
     };
     for (const l of g) {
-      if (BULLET.test(l)) {
+      const v = l.match(VIDEO);
+      if (v) {
+        flushP();
+        flushL();
+        const src = v[2] || v[3];
+        blocks.push({ type: 'video', src, poster: videoPoster(src), caption: (v[1] || '').trim() });
+      } else if (BULLET.test(l)) {
         flushP();
         items.push(l.replace(BULLET, ''));
       } else {

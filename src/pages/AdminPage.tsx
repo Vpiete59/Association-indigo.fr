@@ -1,9 +1,9 @@
 // Espace bénévoles « L'atelier » : articles (Comprendre), rendez-vous et fréquentation.
-import { useEffect, useMemo, useState, lazy, Suspense, type FormEvent, type ReactNode } from 'react';
+import { Component, useEffect, useMemo, useState, lazy, Suspense, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Plus, Save, X, LogOut, Pencil, Trash2, ExternalLink, Search, FileText, CalendarDays, BarChart3,
-  CheckCircle2, CircleDashed, ArrowLeft, Lightbulb, MapPin,
+  CheckCircle2, CircleDashed, ArrowLeft, Lightbulb, MapPin, Pin,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase, type Article, type Event } from '../lib/supabase';
@@ -66,6 +66,34 @@ const EMPTY_EVENT = { title: '', description: '', image_url: '', event_date: '',
 
 type Notice = { kind: 'ok' | 'error'; text: string } | null;
 
+// Filet de sécurité : une erreur affiche un message et un bouton, jamais une page blanche
+class AdminErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error) {
+    console.error('[admin]', error);
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <main className="mat grid min-h-screen place-items-center px-4">
+        <div className="paper max-w-md bg-white p-8 text-center">
+          <h1 className="text-2xl font-extrabold">Un souci d'affichage</h1>
+          <p className="mt-2 font-semibold text-[var(--ink-2)]">
+            L'espace bénévoles a rencontré une erreur. Rechargez la page ; si le problème revient, notez le message ci-dessous.
+          </p>
+          <p className="mt-4 rounded-lg bg-[#F7F6FB] p-3 text-left text-sm font-mono break-words">{this.state.error.message}</p>
+          <button type="button" onClick={() => window.location.reload()} className="mt-6 rounded-full bg-[var(--ink)] px-6 py-3 font-extrabold text-white hover:bg-[var(--act)]">
+            Recharger la page
+          </button>
+        </div>
+      </main>
+    );
+  }
+}
+
 /* ------------------------------------------------------------------ */
 
 export default function AdminPage() {
@@ -74,7 +102,9 @@ export default function AdminPage() {
     <div className="atelier min-h-screen">
       <style>{css}</style>
       <SEO title="Espace bénévoles" description="Espace réservé aux bénévoles de l'Association Indigo." canonical="/admin" noIndex />
-      {loading ? <div className="mat min-h-screen" aria-busy="true" /> : user ? <Dashboard email={user.email || ''} /> : <Login />}
+      <AdminErrorBoundary>
+        {loading ? <div className="mat min-h-screen" aria-busy="true" /> : user ? <Dashboard email={user.email || ''} /> : <Login />}
+      </AdminErrorBoundary>
     </div>
   );
 }
@@ -285,6 +315,8 @@ function ArticlesTab({
     return (
       <ArticleEditor
         article={editing === 'new' ? null : editing}
+        canPin={articles.some((a) => 'pinned' in a)}
+        pinnedTitle={articles.find((a) => a.pinned && (editing === 'new' || a.id !== editing.id))?.title}
         existingSlugs={articles.filter((a) => editing === 'new' || a.id !== editing.id).map((a) => a.slug)}
         onClose={() => setEditing(null)}
         onSaved={async (text) => {
@@ -369,7 +401,14 @@ function ArticlesTab({
                   </span>
                 )}
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-lg font-extrabold">{a.title}</p>
+                  <p className="flex items-center gap-2 text-lg font-extrabold">
+                    <span className="truncate">{a.title}</span>
+                    {a.pinned && a.published && (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#E6E7FA] px-2.5 py-0.5 text-xs font-extrabold text-[#3F49A6]">
+                        <Pin size={13} aria-hidden /> À la une
+                      </span>
+                    )}
+                  </p>
                   <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-semibold text-[var(--ink-2)]">
                     <span className="rounded-full px-2.5 py-0.5 text-xs font-extrabold text-[var(--ink)]" style={{ backgroundColor: profile ? PROFILE_PAPER[profile.key] : '#EEECF5' }}>
                       {a.category}
@@ -404,9 +443,12 @@ function ArticlesTab({
 }
 
 function ArticleEditor({
-  article, existingSlugs, onClose, onSaved, notify,
+  article, canPin, pinnedTitle, existingSlugs, onClose, onSaved, notify,
 }: {
   article: Article | null;
+  canPin: boolean; // la colonne « pinned » existe en base
+  pinnedTitle?: string; // article déjà épinglé, qui sera détaché
+
   existingSlugs: string[];
   onClose: () => void;
   onSaved: (msg: string) => void;
@@ -417,8 +459,11 @@ function ArticleEditor({
       ? Object.fromEntries(Object.keys(EMPTY_ARTICLE).map((k) => [k, (article as unknown as Record<string, unknown>)[k] ?? (EMPTY_ARTICLE as Record<string, unknown>)[k]])) as typeof EMPTY_ARTICLE
       : EMPTY_ARTICLE,
   );
+  const [pinned, setPinned] = useState(!!article?.pinned);
   const [slugTouched, setSlugTouched] = useState(!!article);
-  useEffect(() => window.scrollTo({ top: 0 }), []);
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, []);
   const [saving, setSaving] = useState(false);
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -433,13 +478,21 @@ function ArticleEditor({
     if (!slug) return notify({ kind: 'error', text: "L'adresse de la page est vide : ajoutez un titre." });
     if (slugTaken) return notify({ kind: 'error', text: `L'adresse /articles/${slug} est déjà prise par un autre article.` });
     setSaving(true);
-    const payload = { ...form, slug };
+    const payload = canPin ? { ...form, slug, pinned: pinned && form.published } : { ...form, slug };
+    // Un seul article à la une : épingler celui-ci détache les autres
+    if (canPin && pinned && form.published) {
+      const { error: unpinErr } = await supabase.from('articles').update({ pinned: false }).eq('pinned', true).neq('slug', slug);
+      if (unpinErr) {
+        setSaving(false);
+        return notify({ kind: 'error', text: `Épinglage impossible : ${unpinErr.message}` });
+      }
+    }
     const { error } = article
       ? await supabase.from('articles').update(payload).eq('id', article.id)
       : await supabase.from('articles').insert([payload]);
     setSaving(false);
     if (error) notify({ kind: 'error', text: `Enregistrement impossible : ${error.message}` });
-    else onSaved(form.published ? 'Article enregistré et publié.' : 'Brouillon enregistré.');
+    else onSaved(form.published ? (pinned && canPin ? 'Article enregistré, publié et mis à la une.' : 'Article enregistré et publié.') : 'Brouillon enregistré.');
   }
 
   return (
@@ -554,6 +607,31 @@ function ArticleEditor({
               <input type="checkbox" checked={form.published} onChange={(e) => set('published', e.target.checked)} className="peer sr-only" />
               <span aria-hidden className="relative h-8 w-14 shrink-0 rounded-full bg-[#D9D6E8] transition-colors after:absolute after:left-1 after:top-1 after:h-6 after:w-6 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-[#6BBF7A] peer-checked:after:translate-x-6 peer-focus-visible:outline peer-focus-visible:outline-[3px] peer-focus-visible:outline-[var(--act)]" />
             </label>
+            <div className="mt-4 border-t border-[#EEECF5] pt-4">
+              {canPin ? (
+                <>
+                  <label className={`flex items-center justify-between gap-3 ${form.published ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}>
+                    <span>
+                      <span className="flex items-center gap-1.5 font-extrabold"><Pin size={16} aria-hidden /> Épinglé sur l'accueil</span>
+                      <span className="block text-sm font-semibold text-[var(--ink-2)]">
+                        {!form.published ? "Publiez d'abord l'article" : pinned ? 'Mis en avant en haut de l\'accueil' : "Sinon, l'accueil montre le plus récent"}
+                      </span>
+                    </span>
+                    <input type="checkbox" checked={pinned && form.published} disabled={!form.published} onChange={(e) => setPinned(e.target.checked)} className="peer sr-only" />
+                    <span aria-hidden className="relative h-8 w-14 shrink-0 rounded-full bg-[#D9D6E8] transition-colors after:absolute after:left-1 after:top-1 after:h-6 after:w-6 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-[#7C83D6] peer-checked:after:translate-x-6 peer-focus-visible:outline peer-focus-visible:outline-[3px] peer-focus-visible:outline-[var(--act)]" />
+                  </label>
+                  {pinned && form.published && pinnedTitle && (
+                    <p className="mt-2 text-sm font-semibold text-[#8A5A12]">« {pinnedTitle} » ne sera plus épinglé.</p>
+                  )}
+                </>
+              ) : (
+                <p className="text-sm font-semibold text-[var(--ink-2)]">
+                  <span className="flex items-center gap-1.5 font-extrabold text-[var(--ink)]"><Pin size={16} aria-hidden /> Épingler sur l'accueil</span>
+                  Option disponible après l'ajout de la colonne « pinned » dans Supabase.
+                </p>
+              )}
+            </div>
+            <p className="mt-3 text-xs font-semibold text-[var(--ink-2)]">Les visiteurs le voient tout de suite, Google au prochain déploiement du site.</p>
           </div>
 
           <div className="paper bg-white p-5">
@@ -591,6 +669,12 @@ function ArticleEditor({
                 <dt className="font-extrabold">Un lien</dt>
                 <dd>
                   <code className="rounded bg-white/70 px-1">[les troubles DYS](/articles/dys)</code>
+                </dd>
+              </div>
+              <div>
+                <dt className="font-extrabold">Une vidéo</dt>
+                <dd>
+                  Seule sur sa ligne : <code className="rounded bg-white/70 px-1">[vidéo : légende](/videos/nom.mp4)</code> ou le lien direct d'un fichier .mp4.
                 </dd>
               </div>
               <div>
@@ -734,7 +818,9 @@ function EventEditor({
   );
   const [saving, setSaving] = useState(false);
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
-  useEffect(() => window.scrollTo({ top: 0 }), []);
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, []);
 
   async function save(e: FormEvent) {
     e.preventDefault();

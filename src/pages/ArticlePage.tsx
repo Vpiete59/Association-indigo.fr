@@ -47,6 +47,24 @@ function Body({ blocks }: { blocks: Block[] }) {
               </span>
             </h2>
           );
+        if (b.type === 'video')
+          return (
+            <figure key={i} className="relative mx-auto my-10 w-full max-w-[22rem]">
+              <div className="paper relative bg-white p-2.5 rotate-[-1deg]">
+                <Tape color={PAPER.ciel} className="-top-3 left-1/2 -translate-x-1/2" />
+                <video
+                  src={b.src}
+                  poster={b.poster}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="block w-full bg-[var(--ink)]"
+                  aria-label={b.caption || 'Vidéo'}
+                />
+              </div>
+              {b.caption && <figcaption className="mt-4 text-center text-[15px] font-bold text-[var(--ink-2)]">{b.caption}</figcaption>}
+            </figure>
+          );
         if (b.type === 'ul')
           return (
             <ul key={i} className="my-6 grid gap-3">
@@ -166,6 +184,21 @@ export default function ArticlePage() {
   const paper = profile ? PROFILE_PAPER[profile.key] : PAPER.menthe;
   const fullText = articleText(article);
   const blocks = parseArticle(fullText);
+  // Vidéos de l'article : décrites à Google (VideoObject) pour apparaître dans la recherche de vidéos
+  const absolute = (u: string) => (u.startsWith('/') ? `https://association-indigo.fr${u}` : u);
+  const videoData = blocks
+    .filter((b): b is Extract<Block, { type: 'video' }> => b.type === 'video')
+    .map((v) => ({
+      '@context': 'https://schema.org',
+      '@type': 'VideoObject',
+      name: v.caption || title,
+      description: clampDescription(seoDescription),
+      thumbnailUrl: absolute(v.poster || article.image_url || '/og-image.png'),
+      contentUrl: absolute(v.src),
+      uploadDate: article.created_at,
+      inLanguage: 'fr-FR',
+      publisher: { '@type': 'Organization', name: 'Association Indigo', url: 'https://association-indigo.fr' },
+    }));
   const toc = blocks
     .filter((b): b is Extract<Block, { type: 'h2' }> => b.type === 'h2')
     .filter((h, i, all) => all.findIndex((x) => x.text.toLowerCase() === h.text.toLowerCase()) === i);
@@ -183,7 +216,7 @@ export default function ArticlePage() {
         canonical={`/articles/${article.slug}`}
         ogImage={article.image_url || undefined}
         ogType="article"
-        structuredData={[structuredData, breadcrumbData]}
+        structuredData={[structuredData, breadcrumbData, ...videoData]}
       />
 
       {/* En-tête de l'article */}

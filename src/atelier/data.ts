@@ -88,11 +88,12 @@ export const PARTNERS = [
   { name: 'Kinevir', url: 'https://kinevir.com', image: '/kinevir-logo.webp' },
 ];
 
-export type LiteArticle = Pick<Article, 'slug' | 'title' | 'subtitle' | 'category' | 'image_url' | 'created_at'>;
+export type LiteArticle = Pick<Article, 'slug' | 'title' | 'subtitle' | 'category' | 'image_url' | 'created_at' | 'meta_description' | 'pinned'>;
 
 export interface PreviewData {
   loading: boolean;
   articles: LiteArticle[]; // tous les articles publiés, plus récents d'abord
+  featured?: LiteArticle; // « À la une » : l'article épinglé, sinon le plus récent
   events: Event[]; // à venir si il y en a, sinon les derniers passés
   eventsArePast: boolean;
 }
@@ -101,6 +102,8 @@ export function useSiteData(): PreviewData {
   return usePreviewData();
 }
 
+const ARTICLE_COLS = 'slug,title,subtitle,category,image_url,created_at,meta_description';
+
 export function usePreviewData(): PreviewData {
   const [state, setState] = useState<PreviewData>({ loading: true, articles: [], events: [], eventsArePast: false });
 
@@ -108,20 +111,22 @@ export function usePreviewData(): PreviewData {
     let alive = true;
     (async () => {
       const now = new Date().toISOString();
-      const [a, up, past] = await Promise.all([
-        supabase
-          .from('articles')
-          .select('slug,title,subtitle,category,image_url,created_at')
-          .eq('published', true)
-          .order('created_at', { ascending: false }),
+      const listArticles = (cols: string) =>
+        supabase.from('articles').select(cols).eq('published', true).order('created_at', { ascending: false });
+      const [first, up, past] = await Promise.all([
+        listArticles(`${ARTICLE_COLS},pinned`),
         supabase.from('events').select('*').eq('published', true).gte('event_date', now).order('event_date').limit(3),
         supabase.from('events').select('*').eq('published', true).lt('event_date', now).order('event_date', { ascending: false }).limit(3),
       ]);
+      // Tant que la colonne « pinned » n'existe pas en base, on relit la liste sans elle
+      const a = first.error ? await listArticles(ARTICLE_COLS) : first;
       if (!alive) return;
       const upcoming = up.data || [];
+      const articles = ((a.data || []) as unknown) as LiteArticle[];
       setState({
         loading: false,
-        articles: a.data || [],
+        articles,
+        featured: articles.find((x) => x.pinned) || articles[0],
         events: upcoming.length ? upcoming : past.data || [],
         eventsArePast: upcoming.length === 0,
       });

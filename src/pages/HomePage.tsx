@@ -1,7 +1,7 @@
 // Accueil « L'atelier »
 import { type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, Facebook, MapPin, Clock, Heart, Plus } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Facebook, MapPin, Clock, Heart, Plus, Pin, Play } from 'lucide-react';
 import { PROFILES, TESTIMONIALS, LINKS, useSiteData, articlesFor, cleanTitle, eventDay, type LiteArticle } from '../atelier/data';
 import SEO from '../components/SEO';
 import { Tape, Sparkle, CutLine, Stamp, PAPER, PROFILE_PAPER, SPARK, articleHref } from '../atelier/kit';
@@ -147,10 +147,58 @@ function Pochette({ p, i, all }: { p: (typeof PROFILES)[number]; i: number; all:
   );
 }
 
+function Featured({ a }: { a: LiteArticle }) {
+  // « À la une » : l'article épinglé dans l'espace bénévoles, sinon la dernière publication
+  const date = new Date(a.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  const excerpt = (a.meta_description || a.subtitle || '').trim();
+  const hasVideo = !!a.image_url?.includes('/videos/');
+  return (
+    <section aria-labelledby="a-la-une" className="relative pb-24">
+      <Link
+        to={articleHref(a.slug)}
+        className="paper paper-lift group relative grid items-center gap-8 bg-white p-4 sm:p-6 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] md:gap-10"
+        style={{ transform: 'rotate(-0.6deg)' }}
+      >
+        <span aria-hidden className="absolute -top-4 left-1/2 z-10 grid h-9 w-9 -translate-x-1/2 place-items-center rounded-full bg-[var(--act)] text-white shadow-md ring-4 ring-white">
+          <Pin size={17} className="rotate-45" />
+        </span>
+        {a.image_url && (
+          <div className="relative">
+            <img src={a.image_url} alt="" loading="lazy" className="w-full aspect-[4/3] object-cover" />
+            {hasVideo && (
+              <span className="absolute inset-0 grid place-items-center">
+                <span className="grid h-16 w-16 place-items-center rounded-full bg-white/90 text-[var(--ink)] shadow-lg transition-transform group-hover:scale-110">
+                  <Play size={26} className="translate-x-0.5" fill="currentColor" aria-hidden />
+                </span>
+              </span>
+            )}
+          </div>
+        )}
+        <div className={a.image_url ? 'pb-2 md:pr-4' : 'p-2'}>
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm font-extrabold">
+            <span className="rounded-full px-3 py-1 text-[var(--ink)]" style={{ backgroundColor: PAPER.beurre }}>
+              {a.pinned ? 'À la une' : 'Nouveau sur le site'}
+            </span>
+            {hasVideo && <span className="rounded-full px-3 py-1" style={{ backgroundColor: PAPER.ciel }}>Vidéo</span>}
+            <span className="font-bold text-[var(--ink-2)]">{date}</span>
+          </p>
+          <h2 id="a-la-une" className="display mt-4 text-[clamp(1.7rem,3.2vw,2.5rem)] font-extrabold leading-tight group-hover:text-[var(--act)]">
+            {cleanTitle(a.title)}
+          </h2>
+          {excerpt && <p className="mt-3 line-clamp-3 text-lg font-semibold leading-relaxed text-[var(--ink-2)]">{excerpt}</p>}
+          <span className="mt-6 inline-flex items-center gap-2 rounded-full bg-[var(--ink)] px-6 py-3.5 font-extrabold text-white transition-colors group-hover:bg-[var(--act)]">
+            {hasVideo ? 'Voir la vidéo' : "Lire l'article"} <ArrowRight size={18} aria-hidden />
+          </span>
+        </div>
+      </Link>
+    </section>
+  );
+}
+
 export default function HomePage() {
   const data = useSiteData();
   const next = data.events[0];
-  const latest = data.articles.filter((a) => a.image_url).slice(0, 3);
+  const latest = data.articles.filter((a) => a.image_url && a.slug !== data.featured?.slug).slice(0, 3);
 
   return (
     <div>
@@ -235,6 +283,8 @@ export default function HomePage() {
               )}
             </div>
           </div>
+
+          {data.featured && <Featured a={data.featured} />}
         </div>
       </section>
 
